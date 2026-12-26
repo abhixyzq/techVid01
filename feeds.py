@@ -61,6 +61,12 @@ def parse(row, source, now):
         r"\b(ai|android|ios|apple|jio|airtel|openai|gemini|google|samsung|whatsapp|"
         r"chatgpt|5g|6g|iphone|microsoft|meta|oneplus|oppo|vivo|redmi|xiaomi|pixel)\b", title, re.I):
         return
+    if re.search(r"\b(offer|deal|discount|cashback)s?\b|ऑफर|कैशबैक|धमाकेदार छूट", title, re.I):
+        return
+    # Drop redundant English SEO labels when the Hindi line stands on its own.
+    prefix, sep, rest = title.partition(":")
+    if sep and prefix.isascii() and hindi(rest) and re.search(r"फोन|मोबाइल|टेक्नोलॉजी|डिजिटल|एआई|साइबर|गूगल|ऐप", rest):
+        title = rest.strip()
     if not hindi(title) or len(title) > 170 or re.search(
             r"advertorial|sponsored|खरीदें|राशिफल|लाइव स्कोर|सट्टा|डिस्काउंट|डील्स", title, re.I):
         return
