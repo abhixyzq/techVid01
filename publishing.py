@@ -29,7 +29,7 @@ def connect(raw):
     return yt, playlist
 
 
-def recent(yt, playlist, marker):
+def recent(yt, playlist, marker, past=None):
     rows = yt.playlistItems().list(part="snippet", playlistId=playlist,
                                    maxResults=50).execute()["items"]
     links = set()
@@ -37,6 +37,8 @@ def recent(yt, playlist, marker):
         desc = row["snippet"].get("description", "").splitlines()
         if marker in desc:
             raise RuntimeError("This edition is already on the channel. Upload cancelled.")
+        if past is not None and desc and desc[0].startswith("techVid01/"):
+            past.extend(line.split(" · ", 1)[1] for line in desc if " · " in line and line[:1].isdigit())
         links.update(line.strip() for line in desc if line.startswith("https://"))
     return links
 
