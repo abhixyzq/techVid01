@@ -1,0 +1,57 @@
+name: Hindi tech news
+
+on:
+  schedule:
+    # Prepare 45 minutes before 08:00 and 18:00 IST.
+    - cron: '45 1 * * *'
+    - cron: '45 11 * * *'
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: Edition for preview or scheduled upload
+        type: choice
+        options: [preview, morning, evening]
+        default: preview
+      upload:
+        description: Schedule upload to YouTube (requires credentials)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hindi-tech-news
+  cancel-in-progress: false
+
+jobs:
+  create-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core
+          pip install -r requirements.txt
+      - name: Generate and optionally schedule
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          EDITION: ${{ github.event_name == 'schedule' && (github.event.schedule == '45 1 * * *' && 'morning' || 'evening') || inputs.edition }}
+          UPLOAD: ${{ github.event_name == 'schedule' && 'true' || inputs.upload }}
+        run: python news.py
+      - name: Save preview and source links
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tech-news-${{ github.run_id }}
+          path: |
+            output/news.mp4
+            output/sources.txt
+          if-no-files-found: warn
+          retention-days: 3
