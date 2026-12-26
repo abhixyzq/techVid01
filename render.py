@@ -1,6 +1,8 @@
 """Render one narrated 720p card per story, then check the encoded streams."""
 import asyncio
 import json
+import re
+from functools import lru_cache
 import subprocess
 from pathlib import Path
 
@@ -12,9 +14,31 @@ BASE = Path("/usr/share/fonts/truetype/noto")
 ACCENTS = ["#58e3cc", "#ffbc65", "#a6bdff", "#fcaaae", "#9dec86"]
 
 
-def font(size, bold=False):
+@lru_cache(maxsize=64)
+def font(size, bold=False, latin=False):
     weight = "Bold" if bold else "Regular"
-    return ImageFont.truetype(str(BASE / f"NotoSansDevanagari-{weight}.ttf"), size)
+    family = "NotoSans" if latin else "NotoSansDevanagari"
+    return ImageFont.truetype(str(BASE / f"{family}-{weight}.ttf"), size)
+
+
+def runs(text, face):
+    for run in re.findall(r"[\u0900-\u097f\u200c\u200d]+|[^\u0900-\u097f\u200c\u200d]+", text):
+        if "\u0900" <= run[0] <= "\u097f":
+            yield run, face
+        else:
+            yield run, font(int(face.size * .89), "Bold" in face.path, True)
+
+
+def measure(draw, text, face):
+    return sum(draw.textlength(run, font=f) for run, f in runs(text, face))
+
+
+def paint(draw, xy, text, face, color):
+    x, y = xy
+    for run, f in runs(text, face):
+        draw.text((x, y+face.size), run, font=f, anchor="ls", fill=color)
+        x += draw.textlength(run, font=f)
+
 
 
 def fit(draw, text, width, height, maximum, bold=False):
@@ -23,12 +47,12 @@ def fit(draw, text, width, height, maximum, bold=False):
         lines = [""]
         for word in text.split():
             trial = (lines[-1] + " " + word).strip()
-            if draw.textlength(trial, font=face) > width:
+            if measure(draw, trial, face) > width:
                 lines.append(word)
             else:
                 lines[-1] = trial
         line_gap = int(1.48 * size)
-        if len(lines)*line_gap <= height and all(draw.textlength(l, font=face) <= width for l in lines):
+        if len(lines)*line_gap <= height and all(measure(draw, l, face) <= width for l in lines):
             return face, lines, line_gap
     raise ValueError("Story text does not fit")
 
@@ -41,19 +65,20 @@ def card(story, index, count, label, date, dest):
     accent = ACCENTS[index]
     d.rounded_rectangle((68, 48, 111, 91), 10, fill=accent)
     d.polygon([(85, 59), (85, 80), (100, 69)], fill="#091425")
-    d.text((130, 50), "TECHVID  /  01", font=font(29, True), fill="white")
-    d.text((1206, 52), f"{label}    /    {date}", anchor="ra", font=font(27), fill="#b6c9df")
+    d.text((130, 50), "TECHVID  /  01", font=font(29, True, True), fill="white")
+    banner = f"{label}    /    {date}"
+    paint(d, (1206-measure(d, banner, font(27)), 52), banner, font(27), "#b6c9df")
     d.line((70, 120, 1210, 120), fill="#344359", width=2)
-    d.text((70, 151), f"टेक खबरें     {index+1:02}  /  {count:02}", font=font(32, True), fill=accent)
+    paint(d, (70, 151), f"टेक खबरें     {index+1:02}  /  {count:02}", font(32, True), accent)
     with_detail = bool(story["detail"])
     for field, top, height, size in [("title", 222, 222 if with_detail else 324, 60),
                                      ("detail", 457, 130, 32)]:
         if story[field]:
             face, lines, step = fit(d, story[field], 1134, height, size, field == "title")
             for n, line in enumerate(lines):
-                d.text((70, top + n*step), line, font=face,
-                       fill="#f3f7ff" if field == "title" else "#bdccdf")
-    d.text((70, 617), "स्रोत   /   " + story["source"], font=font(25), fill=accent)
+                paint(d, (70, top + n*step), line, face,
+                      "#f3f7ff" if field == "title" else "#bdccdf")
+    paint(d, (70, 617), "स्रोत   /   " + story["source"], font(25), accent)
     for i in range(count):
         start = 70 + i*1140//count
         d.rectangle((start, 677, start+1140//count-9, 682), fill=accent if i<=index else "#304057")
@@ -79,7 +104,7 @@ async def render(stories, label, date):
     OUT.mkdir(exist_ok=True)
     scripts = []
     for i, story in enumerate(stories):
-        intro = f"नमस्कार। टेक विद ज़ीरो वन में आपका स्वागत है। {label}। " if not i else ""
+        intro = f"नमस्कार। आप सुन रहे हैं टेक विड ज़ीरो वन। पेश हैं {label}। " if not i else ""
         ending = " पूरी खबरों के लिंक विवरण में हैं। धन्यवाद।" if i == len(stories)-1 else ""
         headline = story["title"].rstrip("।.")
         scripts.append(f"{intro}खबर नंबर {i+1}। {headline}। {story['detail']}{ending}")
