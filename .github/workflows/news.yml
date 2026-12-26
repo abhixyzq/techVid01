@@ -3,7 +3,7 @@ name: Hindi tech news
 on:
   push:
     branches: [main]
-    paths: ['news.py', 'requirements.txt', '.github/workflows/news.yml']
+    paths: ['*.py', 'requirements.txt', '.github/workflows/news.yml']
   schedule:
     # Prepare 45 minutes before 08:00 and 18:00 IST.
     - cron: '45 1 * * *'
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       edition:
-        description: Edition for preview or scheduled upload
+        description: Preview only · choose the label for the video
         type: choice
         options: [preview, morning, evening]
         default: preview
@@ -40,11 +40,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core espeak-ng
           pip install -r requirements.txt
+      - name: Check scheduling and feed safeguards
+        run: python -m unittest -v
       - name: Generate and optionally schedule
         env:
           YOUTUBE_TOKEN_JSON: ${{ github.event_name == 'schedule' && secrets.YOUTUBE_TOKEN_JSON || '' }}
           EDITION: ${{ github.event_name == 'schedule' && (github.event.schedule == '45 1 * * *' && 'morning' || 'evening') || inputs.edition }}
-          UPLOAD: ${{ github.event_name == 'schedule' && 'true' || false }}
         run: python news.py
       - name: Save preview and source links
         if: always()
@@ -54,5 +55,9 @@ jobs:
           path: |
             output/news.mp4
             output/sources.txt
+            output/script.txt
+            output/metadata.json
+            output/0.png
           if-no-files-found: warn
-          retention-days: 3
+          overwrite: true
+          retention-days: 7
