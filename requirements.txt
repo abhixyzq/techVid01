@@ -3,5 +3,5 @@ edge-tts==7.2.7
 deep-translator==1.11.4
 Pillow==11.3.0
 google-api-python-client==2.187.0
-google-auth==2.43.0
+google-auth==2.41.1
 google-auth-oauthlib==1.2.3
