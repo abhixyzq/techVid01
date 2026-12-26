@@ -1,6 +1,7 @@
 feedparser==6.0.11
-edge-tts==7.2.7
-deep-translator==1.11.4
+edge-tts>=7.2.7,<8
+beautifulsoup4>=4.13,<5
+requests>=2.32,<3
 Pillow==11.3.0
 google-api-python-client==2.187.0
 google-auth==2.41.1
