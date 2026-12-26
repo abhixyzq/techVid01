@@ -1,0 +1,91 @@
+"""Collect recent, dated Hindi technology reports. Never fetch article URLs."""
+import calendar
+import html
+import re
+import time
+from difflib import SequenceMatcher
+from urllib.parse import urlsplit
+
+import feedparser
+import requests
+from bs4 import BeautifulSoup
+
+FEEDS = [
+    ("ABP Live", "https://www.abplive.com/technology/feed"),
+    ("ABP Gadgets", "https://www.abplive.com/technology/gadgets/feed"),
+    ("Hindustan", "https://feed.livehindustan.com/rss/gadgets/story"),
+    ("News18 Hindi", "https://hindi.news18.com/commonfeeds/v1/hin/rss/tech.xml"),
+]
+for site in ("gadgets360.com", "livehindustan.com", "aajtak.in", "indiatv.in", "abplive.com"):
+    FEEDS.append((site, "https://news.google.com/rss/search?q=site:" + site +
+                  "%20(टेक्नोलॉजी%20OR%20स्मार्टफोन%20OR%20एआई%20OR%20सॉफ्टवेयर)%20when:1d&hl=hi&gl=IN&ceid=IN:hi"))
+
+
+def clean(raw):
+    plain = BeautifulSoup(html.unescape(raw), "html.parser").get_text(" ", strip=True)
+    return " ".join(plain.replace("<", "").replace(">", "").split())
+
+
+def similar(a, b):
+    def norm(s):
+        return re.sub(r"[^\w\u0900-\u097f ]", "", s.lower())
+    a, b = norm(a), norm(b)
+    ta, tb = set(a.split()), set(b.split())
+    return (SequenceMatcher(None, a, b).ratio() > .74 or
+            len(ta & tb) / max(1, len(ta | tb)) >= .55)
+
+
+def hindi(text):
+    return len(re.findall("[अ-ह]", text)) >= 7
+
+
+def parse(row, source, now):
+    date = row.get("published_parsed") or row.get("updated_parsed")
+    link = row.get("link", "")
+    if not date or not link.startswith("https://") or len(link) > 760:
+        return
+    stamp = calendar.timegm(date)
+    if not 0 <= now - stamp < 86400:
+        return
+    title = clean(row.get("title", ""))
+    summary = ""
+    if urlsplit(link).hostname == "news.google.com":
+        title = title.rsplit(" - ", 1)[0]
+        source = clean(row.get("source", {}).get("title", source))[:42]
+    else:
+        intro = clean(row.get("summary", ""))
+        sentence = re.match(r"^(.{28,142}?[।!?])(?:\s|$)", intro)
+        if sentence and hindi(sentence[1]) and not similar(title, sentence[1]):
+            summary = sentence[1]
+    title = re.sub(r"^[a-zA-Z0-9 .+-]{2,35}:\s*", "", title)
+    if not hindi(title) or len(title) > 170 or re.search(
+            r"advertorial|sponsored|खरीदें|राशिफल|लाइव स्कोर|सट्टा|डिस्काउंट|डील्स", title, re.I):
+        return
+    return dict(title=title, detail=summary, source=source, link=link, stamp=stamp)
+
+
+def collect(used):
+    now = time.time()
+    pool = {}
+    for name, url in FEEDS:
+        try:
+            response = requests.get(url, timeout=(5, 12), headers={"User-Agent": "techVid01/1.0 RSS"})
+            response.raise_for_status()
+            rows = feedparser.parse(response.content).entries
+            for row in rows[:60]:
+                story = parse(row, name, now)
+                if story and story["link"] not in used:
+                    pool.setdefault(story["link"], story)
+            print(name, len(rows), "feed items,", len(pool), "eligible so far")
+        except (requests.RequestException, ValueError, OverflowError) as exc:
+            print(name, type(exc).__name__)
+    selected = []
+    for story in sorted(pool.values(), key=lambda s: s["stamp"], reverse=True):
+        if any(similar(story["title"], s["title"]) for s in selected):
+            continue
+        selected.append(story)
+        if len(selected) == 5:
+            break
+    if not selected:
+        raise RuntimeError("No recent Hindi tech news available. Skipping this edition.")
+    return selected
