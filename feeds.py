@@ -13,10 +13,8 @@ from bs4 import BeautifulSoup
 FEEDS = [
     ("ABP Live", "https://www.abplive.com/technology/feed"),
     ("ABP Gadgets", "https://www.abplive.com/technology/gadgets/feed"),
-    ("Hindustan", "https://feed.livehindustan.com/rss/gadgets/story"),
-    ("News18 Hindi", "https://hindi.news18.com/commonfeeds/v1/hin/rss/tech.xml"),
 ]
-for site in ("gadgets360.com", "livehindustan.com", "aajtak.in", "indiatv.in", "abplive.com"):
+for site in ("gadgets360.com", "livehindustan.com", "aajtak.in", "abplive.com"):
     FEEDS.append((site, "https://news.google.com/rss/search?q=site:" + site +
                   "%20(टेक्नोलॉजी%20OR%20स्मार्टफोन%20OR%20एआई%20OR%20सॉफ्टवेयर)%20when:1d&hl=hi&gl=IN&ceid=IN:hi"))
 
@@ -42,7 +40,7 @@ def hindi(text):
 def parse(row, source, now):
     date = row.get("published_parsed") or row.get("updated_parsed")
     link = row.get("link", "")
-    if not date or not link.startswith("https://") or len(link) > 760:
+    if not date or not re.fullmatch(r'https://[^<>\s]{4,750}', link):
         return
     stamp = calendar.timegm(date)
     if not 0 <= now - stamp < 86400:
@@ -57,14 +55,19 @@ def parse(row, source, now):
         sentence = re.match(r"^(.{28,142}?[।!?])(?:\s|$)", intro)
         if sentence and hindi(sentence[1]) and not similar(title, sentence[1]):
             summary = sentence[1]
-    title = re.sub(r"^[a-zA-Z0-9 .+-]{2,35}:\s*", "", title)
+    if not re.search(
+        r"फोन|मोबाइल|चिपसेट|एआई|सॉफ्टवेयर|इंटरनेट|साइबर|एंड्रॉयड|टेक्नोलॉजी|टेक्नॉलजी|"
+        r"गूगल|डिजिटल|लैपटॉप|ऐप|व्हाट्सएप|वॉट्सऐप|चैटजीपीटी|रोबोट|टेलीकॉम|सैटेलाइट|"
+        r"\b(ai|android|ios|apple|jio|airtel|openai|gemini|google|samsung|whatsapp|"
+        r"chatgpt|5g|6g|iphone|microsoft|meta|oneplus|oppo|vivo|redmi|xiaomi|pixel)\b", title, re.I):
+        return
     if not hindi(title) or len(title) > 170 or re.search(
             r"advertorial|sponsored|खरीदें|राशिफल|लाइव स्कोर|सट्टा|डिस्काउंट|डील्स", title, re.I):
         return
     return dict(title=title, detail=summary, source=source, link=link, stamp=stamp)
 
 
-def collect(used):
+def collect(used, past=()):
     now = time.time()
     pool = {}
     for name, url in FEEDS:
@@ -80,8 +83,10 @@ def collect(used):
         except (requests.RequestException, ValueError, OverflowError) as exc:
             print(name, type(exc).__name__)
     selected = []
-    for story in sorted(pool.values(), key=lambda s: s["stamp"], reverse=True):
-        if any(similar(story["title"], s["title"]) for s in selected):
+    for story in sorted(pool.values(), key=lambda s: s["stamp"] + 10800 * bool(s["detail"]), reverse=True):
+        if any(similar(story["title"], t) for t in (*past, *(s["title"] for s in selected))):
+            continue
+        if sum(s["source"] == story["source"] for s in selected) >= 3:
             continue
         selected.append(story)
         if len(selected) == 5:
